@@ -1,0 +1,38 @@
+# Puts the browser version together (tools/web.sh) and publishes it with GitHub Pages; Settings, Pages, Source has to be "GitHub Actions". The page is also kept as an artifact.
+# By hand: Actions, web, Run workflow. A pull request that changes this file only builds.
+# setup.sh -y accepts the Android SDK License Agreement for whoever runs this: https://developer.android.com/studio/terms
+name: web
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: [.github/workflows/web.yml] }
+  pull_request: { paths: [.github/workflows/web.yml] }
+permissions: { contents: read }
+concurrency: { group: "web-${{ github.ref }}", cancel-in-progress: false }
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash tools/dev/setup.sh -y
+      - run: bash tools/dev/java.sh
+      - run: cargo build --profile quick -p tinydroid
+      # apps to put in: name=file.apk behind image
+      - run: bash tools/web.sh image
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: tinydroid-web, path: web/www, if-no-files-found: error }
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with: { path: web/www }
+
+  deploy:
+    needs: build
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.page.outputs.page_url }}' }
+    steps:
+      - id: page
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
